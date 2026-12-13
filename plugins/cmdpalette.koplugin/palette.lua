@@ -28,11 +28,6 @@ local TextBoxWidget = require("ui/widget/textboxwidget")
 
 local Palette = {}
 
--- While the palette is open, menu items keep a moderate side padding
--- (KOReader's default Size.padding.fullscreen is ~15px scaled).
-local saved_fullscreen_padding = nil
-local item_side_padding = Screen:scaleBySize(16)
-
 -- Depth cap mirroring TouchMenu:search (its menu max depth is 6).
 local MAX_MENU_DEPTH = 10
 -- Keep the result list small: e-ink repaints are slow.
@@ -114,9 +109,6 @@ function Palette.open(menu_items, on_close)
     if active_modal then
         return
     end
-    -- moderate side padding for our items while the palette is open
-    saved_fullscreen_padding = Size.padding.fullscreen
-    Size.padding.fullscreen = item_side_padding
     local logger = require("logger")
     local entries = Palette.collect_entries(menu_items)
     logger.dbg("cmdpalette: harvested entries=", #entries)
@@ -180,6 +172,9 @@ function Palette.open(menu_items, on_close)
         items_max_lines = 10,
         items_per_page = 10,
         items_font_size = Menu.getItemFontSize(10),
+        -- moderate side padding for our items only (left; right stays
+        -- KOReader's default ~15px, visually identical)
+        items_padding = Screen:scaleBySize(16),
         is_enable_shortcut = false,
         show_parent = modal,
     })
@@ -377,8 +372,6 @@ function Palette.open(menu_items, on_close)
             UIManager:unschedule(debounce_action)
             debounce_action = nil
         end
-        Size.padding.fullscreen = saved_fullscreen_padding
-        saved_fullscreen_padding = nil
         UIManager:close(modal)
         return true
     end

@@ -17,7 +17,10 @@ No root / jailbreak required.
 ## Use
 
 - Menu → Tools → **Command palette** (location: `more_tools`).
-- Type to filter; tap a result to run it.
+- Type to filter; results update as you type (0.5 s debounce, Enter applies
+  instantly); tap a result to run it.
+- Keyboard: ↑/↓ move the selection, Enter runs the selected result,
+  PgUp/PgDown page the list, Escape (or the ✕ button) closes.
 - Assignable to gestures: the action is registered as
   **Open command palette** (`cmdpalette_open`) in the gesture dispatcher.
 
@@ -25,11 +28,17 @@ No root / jailbreak required.
 
 - Harvests every executable menu entry of the current context
   (reader **and** file manager), with breadcrumb path shown per result.
-- Live filtering as you type (`edited_callback` + `Menu:switchItemTable`,
-  no widget rebuild → fewer e-ink refreshes).
-- Subsequence matching (type `tbm` → "Toggle bookmark"), substring hits
-  ranked first; breadcrumbs are searchable too.
-- Remembers the last query between launches.
+- Live filtering as you type (`Menu:switchItemTable`, no widget rebuild
+  → fewer e-ink refreshes).
+- [fzy](https://github.com/swarn/fzy-lua) fuzzy matching (vendored,
+  pure Lua): substring hits rank first, word-boundary and consecutive
+  matches are favored (type `tbm` → "Toggle bookmark"); breadcrumbs are
+  searchable too.
+- Matched query characters are highlighted in the result titles
+  (TextBoxWidget's built-in search-term highlight; substring matches).
+- Dynamic line wrapping for long titles (item height follows the text,
+  10-line cap as a safety net).
+- Opens with an empty query every time.
 - Result list capped (30) to stay e-ink friendly.
 
 ## Development

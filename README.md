@@ -23,6 +23,11 @@ No root / jailbreak required.
   PgUp/PgDown page the list, Escape (or the ✕ button) closes.
 - Assignable to gestures: the action is registered as
   **Open command palette** (`cmdpalette_open`) in the gesture dispatcher.
+  Ships with a default: **tap the bottom-right corner** (reader and
+  file manager). The default is only applied when that gesture is free and
+  `cmdpalette_open` is not assigned anywhere; change it in
+  Tools → Gesture manager. (A tap is used as the default because
+  double-tap gestures are disabled by KOReader's default settings.)
 
 ## Features
 

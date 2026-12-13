@@ -32,10 +32,11 @@ No root / jailbreak required.
   → fewer e-ink refreshes).
 - [fzy](https://github.com/swarn/fzy-lua) fuzzy matching (vendored,
   pure Lua): substring hits rank first, word-boundary and consecutive
-  matches are favored (type `tbm` → "Toggle bookmark"); breadcrumbs are
-  searchable too.
-- Matched query characters are highlighted in the result titles
-  (TextBoxWidget's built-in search-term highlight; substring matches).
+  matches are favored (type `tbm` → "Toggle bookmark"). Matching runs
+  against the item titles only — breadcrumbs stay out of the results.
+- Every matched character is highlighted in the result titles — including
+  sparse subsequence matches — via TextBoxWidget's own per-char highlight
+  machinery.
 - Dynamic line wrapping for long titles (item height follows the text,
   10-line cap as a safety net).
 - Opens with an empty query every time.

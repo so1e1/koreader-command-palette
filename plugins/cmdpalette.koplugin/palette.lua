@@ -8,6 +8,8 @@ local Input = require("device").input
 local HorizontalGroup = require("ui/widget/horizontalgroup")
 local HorizontalSpan = require("ui/widget/horizontalspan")
 local IconButton = require("ui/widget/iconbutton")
+local RightContainer = require("ui/widget/container/rightcontainer")
+local LineWidget = require("ui/widget/linewidget")
 local FocusManager = require("ui/widget/focusmanager")
 local InputContainer = require("ui/widget/container/inputcontainer")
 local InfoMessage = require("ui/widget/infomessage")
@@ -25,8 +27,52 @@ local _ = require("gettext")
 
 local matcher = require("matcher")
 local TextBoxWidget = require("ui/widget/textboxwidget")
+local TextWidget = require("ui/widget/textwidget")
 
 local Palette = {}
+
+-- Per-character highlight of fzy-matched chars in result items: reuse the
+-- widget's own selection machinery (getX/getNonXtextHighlightRects) so even
+-- non-substring (subsequence) match positions get highlight rectangles.
+-- Gated on an instance field, so every other TextBoxWidget is unaffected.
+if not TextBoxWidget._cmdpalette_render_patched then
+    TextBoxWidget._cmdpalette_render_patched = true
+    local orig_render_text = TextBoxWidget._renderText
+    TextBoxWidget._renderText = function(self, start_row_idx, end_row_idx)
+        -- render the text first: per-char glyph metrics only exist after it
+        orig_render_text(self, start_row_idx, end_row_idx)
+        if not self.cmdpalette_match_ranges then
+            return
+        end
+        local rects = {}
+        local end_line = math.min(
+            self.virtual_line_num + (self.lines_per_page or 0) - 1,
+            #self.vertical_string_list
+        )
+        for _, range in ipairs(self.cmdpalette_match_ranges) do
+            local range_rects
+            if self.use_xtext then
+                range_rects =
+                    self:getXtextHighlightRects(range[1], range[2], self.virtual_line_num, end_line)
+            else
+                range_rects = self:getNonXtextHighlightRects(
+                    range[1],
+                    range[2],
+                    self.virtual_line_num,
+                    end_line
+                )
+            end
+            for _, rect in ipairs(range_rects) do
+                rects[#rects + 1] = rect
+            end
+        end
+        -- paint over the rendered text, same way _renderText paints
+        -- self.highlight_rects
+        for _, rect in ipairs(rects) do
+            self._bb:darkenRect(rect.x, rect.y, rect.w, rect.h, self.highlight_lighten_factor)
+        end
+    end
+end
 
 -- Depth cap mirroring TouchMenu:search (its menu max depth is 6).
 local MAX_MENU_DEPTH = 10
@@ -118,6 +164,8 @@ function Palette.open(menu_items, on_close)
     end
 
     local screen_w, screen_h = Screen:getWidth(), Screen:getHeight()
+    -- header row (close button) height, needed by the results menu sizing
+    local header_height = Screen:scaleBySize(32) + 2 * Size.padding.small
     local current_first -- top filtered entry, executed by Enter
     local modal = nil -- assigned below, referenced by closures
     local results_menu
@@ -129,20 +177,47 @@ function Palette.open(menu_items, on_close)
     end
 
     local function build_result_items(filtered, query)
+        local content_width = screen_w - 2 * Size.padding.fullscreen
         local items = {}
         for i, e in ipairs(filtered) do
+            -- fzy matched byte offsets -> 1-based char positions, merged
+            -- into [start, end] ranges for per-range highlight rects.
+            local match_ranges
+            if e._match_indices then
+                match_ranges = {}
+                for _, byte_idx in ipairs(e._match_indices) do
+                    local char_idx = #util.splitToChars(e.text:sub(1, byte_idx - 1)) + 1
+                    local last = match_ranges[#match_ranges]
+                    if last and char_idx == last[2] + 1 then
+                        last[2] = char_idx
+                    else
+                        match_ranges[#match_ranges + 1] = { char_idx, char_idx }
+                    end
+                end
+            end
             local items_entry = {
                 text = e.text,
                 callback = function()
                     run_entry(e)
                 end,
                 -- consumed by apply_match_highlights (via Menu.updateItems)
-                _search_term = query ~= "" and query or nil,
+                _matched_ranges = match_ranges,
             }
             if e.path and e.path ~= e.text then
                 -- right-aligned small text; only the direct parent, a long
                 -- breadcrumb would overflow single_line and crash makeLine
-                items_entry.mandatory = e.path:match("([^›]+)%s*$")
+                local parent = e.path:match("([^›]+)%s*$")
+                -- a too-wide mandatory starves the item text (available_width
+                -- <= 0 crashes TextBoxWidget makeLine) - drop such labels
+                local m = TextWidget:new {
+                    text = parent,
+                    face = Font:getFace("infont"),
+                }
+                local mw = m:getWidth()
+                m:free()
+                if mw < content_width - 2 * Size.padding.fullscreen then
+                    items_entry.mandatory = parent
+                end
             end
             table.insert(items, items_entry)
             if i >= MAX_RESULTS then
@@ -166,7 +241,7 @@ function Palette.open(menu_items, on_close)
         no_title = true,
         is_popout = false, -- square corners; fullscreen modal has no "outside"
         width = screen_w,
-        height = screen_h - Screen:scaleBySize(48),
+        height = screen_h - Screen:scaleBySize(48) - header_height,
         -- dynamic wrap: item height follows its text; cap is a safety net
         single_line = false,
         items_max_lines = 10,
@@ -198,22 +273,18 @@ function Palette.open(menu_items, on_close)
         end
     end
     local function apply_match_highlights(menu)
-        local term_by_text = {}
+        local ranges_by_text = {}
         for _, item in ipairs(menu.item_table) do
-            if item._search_term then
-                term_by_text[item.text] = item._search_term
+            if item._matched_ranges then
+                ranges_by_text[item.text] = item._matched_ranges
             end
         end
         local boxes = {}
         collect_textboxes(menu.item_group, boxes)
         for _, twb in ipairs(boxes) do
-            local term = term_by_text[twb.text]
-            if term then
-                twb.search_term = term
-                twb.highlight_text_selection = true
-                -- normally set by TextBoxWidget:findText, which we bypass
-                twb._search_lower = Utf8Proc.lowercase(term, false)
-                twb._search_char_len = #util.splitToChars(term)
+            local ranges = ranges_by_text[twb.text]
+            if ranges then
+                twb.cmdpalette_match_ranges = ranges
                 -- fields were set after init/update already rendered; rerender
                 twb:update()
             end
@@ -225,14 +296,31 @@ function Palette.open(menu_items, on_close)
         apply_match_highlights(self)
     end
 
+    -- Symmetric input field: wrap InputText in our own FrameContainer, so the
+    -- outer geometry is explicit: field occupies screen_w - 2*padding.large,
+    -- its frame (border+padding) eats into that from the text width.
+    local input_border = Size.border.thick
+    local input_padding = Size.padding.small
+    local input_outer_width = screen_w - 2 * Size.padding.large
     input_text = InputText:new({
         text = "",
         hint = _("Type to filter…"),
-        width = screen_w - 2 * Size.padding.large - Screen:scaleBySize(36),
+        width = input_outer_width - 2 * (input_border + input_padding),
         face = Font:getFace("smallinfofont"),
         focused = true,
         scroll = false,
+        margin = 0,
+        padding = 0,
+        bordersize = 0, -- our wrapper frame draws the border
         parent = modal,
+    })
+    local input_frame = FrameContainer:new({
+        bordersize = input_border,
+        padding = input_padding,
+        margin = 0,
+        color = Blitbuffer.COLOR_DARK_GRAY,
+        background = Blitbuffer.COLOR_WHITE,
+        input_text,
     })
     -- InputText has no change-callback (edited_callback belongs to InputDialog),
     -- so wrap the text-mutating methods and run the debounced filter on change.
@@ -279,6 +367,22 @@ function Palette.open(menu_items, on_close)
     end
     input_text.enter_callback = on_enter
 
+    -- Close button lives in its own header row, visually separated from the
+    -- input: same-row placement read as "clear input" while it closes the
+    -- whole palette.
+    local close_button = IconButton:new({
+        icon = "close",
+        width = Screen:scaleBySize(32),
+        height = Screen:scaleBySize(32),
+        callback = function()
+            modal:onClose()
+        end,
+    })
+    local header = RightContainer:new({
+        dimen = Geom:new({ w = screen_w, h = header_height }),
+        close_button,
+    })
+
     local frame = FrameContainer:new({
         background = Blitbuffer.COLOR_WHITE,
         bordersize = 0,
@@ -286,18 +390,17 @@ function Palette.open(menu_items, on_close)
         margin = 0,
         VerticalGroup:new({
             align = "left",
+            header,
+            LineWidget:new({
+                dimen = Geom:new({ w = screen_w, h = Size.line.thin }),
+                background = Blitbuffer.COLOR_GRAY,
+                style = "solid",
+                orientation = "horiz",
+            }),
             VerticalSpan:new({ width = Size.padding.small }),
             HorizontalGroup:new({
                 HorizontalSpan:new({ width = Size.padding.large }),
-                input_text,
-                IconButton:new({
-                    icon = "close",
-                    width = Screen:scaleBySize(32),
-                    height = Screen:scaleBySize(32),
-                    callback = function()
-                        modal:onClose()
-                    end,
-                }),
+                input_frame,
             }),
             results_menu,
         }),

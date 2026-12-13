@@ -9,14 +9,19 @@ No root / jailbreak required.
 
 ## Install
 
-1. Grab `cmdpalette.koplugin` from releases (or clone this repo).
-2. Copy the folder to `applications/koreader/plugins/` on your KOReader device
-   (Kindle: `koreader/plugins/`, Kobo: `.adds/koreader/plugins/`).
+1. Download `cmdpalette.koplugin.zip` from
+   [releases](https://github.com/so1e1/koreader-command-palette/releases)
+   and unpack it (or clone this repo).
+2. Copy the `cmdpalette.koplugin` folder to `applications/koreader/plugins/`
+   on your KOReader device (Kindle: `koreader/plugins/`,
+   Kobo: `.adds/koreader/plugins/`).
 3. Restart KOReader.
 
 ## Use
 
-- Menu → Tools → **Command palette** (location: `more_tools`).
+- Menu → Tools → **Command palette** (location: `more_tools`), the default
+  **tap the bottom-right corner** gesture, or `Ctrl+P` on devices with a
+  keyboard.
 - Type to filter; results update as you type (0.5 s debounce, Enter applies
   instantly); tap a result to run it.
 - Keyboard: ↑/↓ move the selection, Enter runs the selected result,
@@ -32,7 +37,8 @@ No root / jailbreak required.
 ## Features
 
 - Harvests every executable menu entry of the current context
-  (reader **and** file manager), with breadcrumb path shown per result.
+  (reader **and** file manager); the menu breadcrumb path is shown as
+  secondary text under each result.
 - Live filtering as you type (`Menu:switchItemTable`, no widget rebuild
   → fewer e-ink refreshes).
 - [fzy](https://github.com/swarn/fzy-lua) fuzzy matching (vendored,

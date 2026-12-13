@@ -39,19 +39,19 @@ for _, e in ipairs(r) do
 end
 assert_true(found, "subsequence query matches acronym")
 
--- fzy semantics: shorter trailing gap after the match outranks earlier position.
+-- fzy semantics: a match starting earlier in the text outranks a later one.
 r = matcher.filter("book", {
-    { text = "X bookend", path = "a" },
-    { text = "Book information", path = "b" },
+    { text = "X bookend" },
+    { text = "Book information" },
 }, 30)
-assert_true(r[1].text == "X bookend" and #r == 2, "fzy favors shorter tail after match")
+assert_true(r[1].text == "Book information" and #r == 2, "earlier match start ranks first")
 
 -- No match returns nothing.
 assert_true(#matcher.filter("zzzz", entries, 30) == 0, "garbage query matches nothing")
 
--- Breadcrumb participates in subsequence matching.
+-- Breadcrumb is NOT searchable: query must match the item text itself.
 r = matcher.filter("nav", entries, 30)
-assert_true(#r > 0 and r[1].text == "Toggle bookmark", "breadcrumb text is searchable")
+assert_true(#r == 0, "breadcrumb-only matches are excluded")
 
 -- Limit is respected.
 r = matcher.filter("", entries, 2)
@@ -66,30 +66,26 @@ assert_true(#r == 2, "both substring candidates are found")
 
 -- fzf-like scoring: exact substring beats sparse subsequence.
 assert_true(
-    matcher.score("font", nil, "Font size") > matcher.score("fnt", nil, "Font size"),
+    matcher.score("font", "Font size") > matcher.score("fnt", "Font size"),
     "exact substring scores above subsequence"
 )
 
 -- Word-boundary hit scores above mid-word hit.
 assert_true(
-    matcher.score("fnt", nil, "Font size") > matcher.score("fnt", nil, "offices ent"),
+    matcher.score("fnt", "Font size") > matcher.score("fnt", "offices ent"),
     "word-boundary subsequence scores above mid-word one"
 )
 
 -- Substring match returns consecutive byte indices into action_text.
-local s, idx = matcher.score("ont", nil, "Font size")
+local s, idx = matcher.score("ont", "Font size")
 assert_true(
     s and idx[1] == 2 and idx[2] == 3 and idx[3] == 4,
     "substring returns consecutive indices"
 )
 
 -- Subsequence returns ascending indices.
-local s2, idx2 = matcher.score("fs", nil, "Font size")
+local s2, idx2 = matcher.score("fs", "Font size")
 assert_true(s2 and idx2[1] < idx2[2], "subsequence returns ascending indices")
-
--- Indices are relative to action_text even when matched via breadcrumb.
-local s3, idx3 = matcher.score("fs", "Settings Screen", "Font size")
-assert_true(s3 and idx3[1] == 1, "breadcrumb hits yield action_text-relative indices")
 
 -- filter exposes matched indices on entries.
 r = matcher.filter("ont", { { text = "Font size", path = "Settings" } }, 10)

@@ -17,12 +17,14 @@ local Screen = require("device").screen
 local Size = require("ui/size")
 local UIManager = require("ui/uimanager")
 local Utf8Proc = require("ffi/utf8proc")
+local util = require("util")
 local VerticalGroup = require("ui/widget/verticalgroup")
 local VerticalSpan = require("ui/widget/verticalspan")
 local WidgetContainer = require("ui/widget/container/widgetcontainer")
 local _ = require("gettext")
 
 local matcher = require("matcher")
+local TextBoxWidget = require("ui/widget/textboxwidget")
 
 local Palette = {}
 
@@ -124,7 +126,6 @@ function Palette.open(menu_items, on_close)
     end
 
     local screen_w, screen_h = Screen:getWidth(), Screen:getHeight()
-    local query_backup = G_reader_settings:readSetting("cmdpalette_query", "")
     local current_first -- top filtered entry, executed by Enter
     local modal = nil -- assigned below, referenced by closures
     local results_menu
@@ -135,7 +136,7 @@ function Palette.open(menu_items, on_close)
         e.callback()
     end
 
-    local function build_result_items(filtered)
+    local function build_result_items(filtered, query)
         local items = {}
         for i, e in ipairs(filtered) do
             local items_entry = {
@@ -143,6 +144,8 @@ function Palette.open(menu_items, on_close)
                 callback = function()
                     run_entry(e)
                 end,
+                -- consumed by apply_match_highlights (via Menu.updateItems)
+                _search_term = query ~= "" and query or nil,
             }
             if e.path and e.path ~= e.text then
                 -- right-aligned small text; only the direct parent, a long
@@ -163,7 +166,8 @@ function Palette.open(menu_items, on_close)
         local filtered = matcher.filter(query, entries, MAX_RESULTS)
         current_first = filtered[1]
         last_filter_query = query
-        results_menu:switchItemTable(_("Results"), build_result_items(filtered))
+        local items = build_result_items(filtered, query)
+        results_menu:switchItemTable(_("Results"), items)
     end
 
     results_menu = Menu:new({
@@ -182,8 +186,52 @@ function Palette.open(menu_items, on_close)
     -- query letters must reach the input field, not execute items
     results_menu.key_events.SelectByShortCut = nil
 
+    -- Highlight matched query characters in result items using TextBoxWidget's
+    -- built-in search-term machinery (the same mechanism as in-document search):
+    -- a search_term with no exact occurrence simply highlights nothing, so
+    -- sparse fzy subsequence matches degrade gracefully to no highlight.
+    local function collect_textboxes(widget, out)
+        if not widget then
+            return
+        end
+        if getmetatable(widget) == TextBoxWidget then
+            table.insert(out, widget)
+            return
+        end
+        for i = 1, #widget do
+            collect_textboxes(widget[i], out)
+        end
+    end
+    local function apply_match_highlights(menu)
+        local term_by_text = {}
+        for _, item in ipairs(menu.item_table) do
+            if item._search_term then
+                term_by_text[item.text] = item._search_term
+            end
+        end
+        local boxes = {}
+        collect_textboxes(menu.item_group, boxes)
+        for _, twb in ipairs(boxes) do
+            local term = term_by_text[twb.text]
+            if term then
+                twb.search_term = term
+                twb.highlight_text_selection = true
+                -- normally set by TextBoxWidget:findText, which we bypass
+                twb._search_lower = Utf8Proc.lowercase(term, false)
+                twb._search_char_len = #util.splitToChars(term)
+                -- fields were set after init/update already rendered; rerender
+                twb:update()
+            end
+        end
+    end
+    local orig_update_items = results_menu.updateItems
+    results_menu.updateItems = function(self, select_number, no_recalculate_dimen)
+        orig_update_items(self, select_number, no_recalculate_dimen)
+        apply_match_highlights(self)
+    end
+
     input_text = InputText:new({
-        text = query_backup,
+        text = "",
         hint = _("Type to filter…"),
         width = screen_w - 2 * Size.padding.large - Screen:scaleBySize(36),
         face = Font:getFace("smallinfofont"),
@@ -195,7 +243,6 @@ function Palette.open(menu_items, on_close)
     -- so wrap the text-mutating methods and run the debounced filter on change.
     local function on_input_changed()
         local q = Utf8Proc.lowercase(input_text.text)
-        G_reader_settings:saveSetting("cmdpalette_query", q)
         if q == last_filter_query then
             return
         end
@@ -352,7 +399,7 @@ function Palette.open(menu_items, on_close)
     results_menu.show_parent = modal
     input_text.parent = modal -- set after modal exists (nil at construction)
 
-    local query = Utf8Proc.lowercase(query_backup)
+    local query = Utf8Proc.lowercase(input_text.text)
     update_results(query)
 
     active_modal = modal

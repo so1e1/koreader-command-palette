@@ -192,7 +192,19 @@ function Palette.open(menu_items, on_close)
         G_reader_settings:saveSetting("cmdpalette_usage", usage)
         require("logger").dbg("cmdpalette: run item:", key)
         modal:onClose()
-        e.callback()
+        -- Some menu callbacks assume a TouchMenu context and may error on
+        -- nil arguments; a foreign bug must not take KOReader down.
+        local ok, err = pcall(e.callback)
+        if not ok then
+            require("logger").err("cmdpalette: command failed:", err)
+            local InfoMessage = require("ui/widget/infomessage")
+            local UIManager = require("ui/uimanager")
+            local _ = require("gettext")
+            UIManager:show(InfoMessage:new({
+                text = _("Command failed: ") .. tostring(err),
+                timeout = 5,
+            }))
+        end
     end
 
     local function build_result_items(filtered, query)

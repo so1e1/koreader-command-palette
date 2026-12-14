@@ -16,5 +16,5 @@ read_globals = {
 }
 
 exclude_files = {
-    "plugins/cmdpalette.koplugin/lib/*.lua", -- vendored mobdebug
+    "lib/mobdebug.lua", -- vendored mobdebug
 }

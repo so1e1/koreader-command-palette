@@ -1,16 +1,19 @@
-# koreader-cmdpalette
+# cmdpalette.koplugin
 
 Command palette plugin for [KOReader](https://github.com/koreader/koreader):
 one searchable dialog to run **any** KOReader menu action — no more digging
 through nested touch menus.
 
 Works on any KOReader platform, tested on PocketBook Verse Pro (PB634).
-No root / jailbreak required.
 
 ![Command palette on PocketBook PB634](docs/screenshot.png)
 ![Filtering for "night" with matched chars highlighted](docs/screenshot-filtering.png)
 
+## Related
 
+- **[debugtools.koplugin](https://github.com/so1e1/debugtools.koplugin)** —
+  a single toggle for Wi-Fi + HTTP inspector + SSH, the debugging companion
+  to this plugin. Separate repo, own README.
 
 ## Compatible devices
 
@@ -77,22 +80,25 @@ Tested on:
 
 ```
 vendor/koreader/        # shallow clone of KOReader (API reference + emulator)
-plugins/cmdpalette.koplugin/
-  main.lua              # plugin entry, menu + dispatcher registration
-  palette.lua           # UI: InputDialog + live results Menu
-  matcher.lua           # pure scoring/filter logic (unit-tested)
+main.lua                # plugin entry, menu + dispatcher registration
+palette.lua             # UI: InputDialog + live results Menu
+matcher.lua             # pure scoring/filter logic (unit-tested)
 tests/test_matcher.lua  # luajit tests/test_matcher.lua
 ```
 
 Tooling (no root required):
 
-- `make lint` — luacheck (KOReader's canonical linter, `std = luajit`)
+- `make lint` — selene over the plugin sources
 - `make fmt` / `make fmt-check` — StyLua (`call_parentheses = "Input"`,
   to keep the codebase's `Foo:new{...}` style)
+- `make check` — fmt-check + lint
 - `make test` — matcher unit tests on LuaJIT
 - `make install MOUNT=/path/to/reader` — copy to a USB-mounted KOReader
 
 Run in the desktop emulator for fast iteration: `cd vendor/koreader && ./kodev run`.
+
+This repo is included in [koreader/contrib](https://github.com/koreader/contrib)
+as a git submodule (`cmdpalette.koplugin`).
 
 ## License
 

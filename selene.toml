@@ -1,0 +1,6 @@
+std = "lua51+koreader"
+
+[lints]
+# KOReader UI code passes arrays and key-value options in the same table
+# literal (e.g. HorizontalGroup:new{ dimen = ..., child1, child2 }).
+mixed_table = "allow"

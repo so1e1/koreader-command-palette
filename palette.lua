@@ -197,9 +197,6 @@ function Palette.open(menu_items, on_close)
         local ok, err = pcall(e.callback)
         if not ok then
             require("logger").err("cmdpalette: command failed:", err)
-            local InfoMessage = require("ui/widget/infomessage")
-            local UIManager = require("ui/uimanager")
-            local _ = require("gettext")
             UIManager:show(InfoMessage:new({
                 text = _("Command failed: ") .. tostring(err),
                 timeout = 5,
@@ -207,7 +204,7 @@ function Palette.open(menu_items, on_close)
         end
     end
 
-    local function build_result_items(filtered, query)
+    local function build_result_items(filtered)
         local content_width = screen_w - 2 * Size.padding.fullscreen
         local items = {}
         for i, e in ipairs(filtered) do
@@ -268,7 +265,7 @@ function Palette.open(menu_items, on_close)
         local filtered = matcher.filter(query, entries, MAX_RESULTS)
         current_first = filtered[1]
         last_filter_query = query
-        local items = build_result_items(filtered, query)
+        local items = build_result_items(filtered)
         results_menu:switchItemTable(_("Results"), items)
     end
 
@@ -496,7 +493,7 @@ function Palette.open(menu_items, on_close)
         end
         self:onShowKeyboard()
     end
-    function modal:getFocusableWidgetXY(inputbox)
+    function modal:getFocusableWidgetXY(_inputbox)
         return input_text.dimen
     end
     function modal:onShowKeyboard()

@@ -1,7 +1,7 @@
 -- Tests for the matcher module. Run with luajit/lua from the project root:
 --   luajit tests/test_matcher.lua
 
-package.path = "plugins/cmdpalette.koplugin/?.lua;" .. package.path
+package.path = "?.lua;" .. package.path
 
 local matcher = require("matcher")
 

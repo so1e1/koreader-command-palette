@@ -1,24 +1,25 @@
-PLUGIN := plugins/cmdpalette.koplugin
+RUNTIME := main.lua palette.lua matcher.lua _meta.lua lib
 KO := vendor/koreader
 
-.PHONY: lint fmt fmt-check check install
+.PHONY: lint fmt fmt-check check install test
 
 fmt:
-	stylua plugins/
+	stylua main.lua tests/
 
 fmt-check:
-	stylua --check plugins/
+	stylua --check main.lua tests/
 
 lint:
-	selene plugins/
+	selene main.lua palette.lua matcher.lua
 
 check: fmt-check lint
 
 # Install onto a USB-mounted reader (KOReader must live at applications/koreader)
-# usage: make install MOUNT=/media/sole/4B3E-51A2
+# usage: make install MOUNT=/path/to/reader
 install:
 	test -n "$(MOUNT)" || { echo "usage: make install MOUNT=/path/to/reader"; exit 1; }
-	cp -r $(PLUGIN) "$(MOUNT)/applications/koreader/plugins/"
+	mkdir -p "$(MOUNT)/applications/koreader/plugins/cmdpalette.koplugin"
+	cp -r $(RUNTIME) "$(MOUNT)/applications/koreader/plugins/cmdpalette.koplugin/"
 	sync "$(MOUNT)"
 
 # Run the matcher tests against the system LuaJIT/lua if available

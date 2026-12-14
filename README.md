@@ -7,6 +7,18 @@ through nested touch menus.
 Works on any KOReader platform, tested on PocketBook Verse Pro (PB634).
 No root / jailbreak required.
 
+![Command palette on PocketBook PB634](docs/screenshot.png)
+![Filtering for "night" with matched chars highlighted](docs/screenshot-filtering.png)
+
+
+
+## Compatible devices
+
+Tested on:
+
+- PocketBook Verse Pro (PB634) — full workflow: opening, filtering,
+  running commands, virtual keyboard hide, bottom-right corner gesture.
+
 ## Install
 
 1. Download `cmdpalette.koplugin.zip` from
@@ -52,6 +64,14 @@ No root / jailbreak required.
   10-line cap as a safety net).
 - Opens with an empty query every time.
 - Result list capped (30) to stay e-ink friendly.
+- **Frecency ranking (zoxide-style)**: commands you run often *and*
+  recently float to the top when the query is empty. Usage history is
+  kept per menu path in the device settings; recency decays over a week
+  (`boost = ln(1 + uses) × 2 / (1 + age_days / 7)`), so what matters
+  most is what you run lately — just like zoxide.
+- A **Hide KB** button next to the ✕ dismisses the on-screen keyboard
+  (useful on touch-only devices where the keyboard covers half the
+  results); tapping the input again brings it back.
 
 ## Development
 

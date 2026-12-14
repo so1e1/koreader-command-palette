@@ -79,7 +79,7 @@ end
 -- Depth cap mirroring TouchMenu:search (its menu max depth is 6).
 local MAX_MENU_DEPTH = 10
 -- Keep the result list small: e-ink repaints are slow.
-local MAX_RESULTS = 30
+local MAX_RESULTS = 60
 -- The currently open full-screen modal, if any.
 local active_modal
 

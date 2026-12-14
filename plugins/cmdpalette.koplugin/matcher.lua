@@ -2,6 +2,9 @@
 -- Scoring and match positions are delegated to the fzy algorithm
 -- (vendored pure-Lua port: lib/fzy.lua, from swarn/fzy-lua, MIT).
 -- Matching is done against the item text only, not the menu breadcrumb.
+-- Entries may carry a frecency boost (_freq_boost, set by palette.lua
+-- from usage statistics): it is subtracted from the fzy score, so
+-- frequently and recently used items rank higher, zoxide-style.
 
 local fzy = require("lib.fzy")
 
@@ -20,8 +23,21 @@ function M.score(query, text)
     return fzy.score(query, text), fzy.positions(query, text)
 end
 
+--- Frecency boost from a usage record {c = count, t = last use (os.time)}.
+-- Grows logarithmically with use count, decays with inactivity
+-- (half the boost is lost after about a week of not using the item).
+-- @treturn number
+function M.boost(u, now)
+    if not u then
+        return 0
+    end
+    local days = ((now or os.time()) - (u.t or 0)) / 86400
+    return math.log(1 + (u.c or 1)) * 2 / (1 + days / 7)
+end
+
 --- Filter and sort a list of palette entries.
--- entries: array of { text = ..., path = "…" (unused for matching), callback = fn }
+-- entries: array of { text = ..., path = "…" (unused for matching),
+-- callback = fn, _freq_boost = number|nil }
 -- @treturn array of the same entries, best matches first, capped at limit
 function M.filter(query, entries, limit)
     local q = query:lower()
@@ -29,19 +45,18 @@ function M.filter(query, entries, limit)
     for _, e in ipairs(entries) do
         local s, indices = M.score(q, e.text:lower())
         if s then
-            e._score = s
+            -- boost adds to the fzy score (both "bigger is better")
+            e._score = s + (e._freq_boost or 0)
             e._match_indices = indices
             table.insert(results, e)
         end
     end
-    if query ~= "" then
-        table.sort(results, function(a, b)
-            if a._score ~= b._score then
-                return a._score > b._score
-            end
-            return a.text < b.text
-        end)
-    end
+    table.sort(results, function(a, b)
+        if a._score ~= b._score then
+            return a._score > b._score
+        end
+        return a.text < b.text
+    end)
     while #results > (limit or 200) do
         table.remove(results)
     end

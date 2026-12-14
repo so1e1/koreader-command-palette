@@ -91,6 +91,30 @@ assert_true(s2 and idx2[1] < idx2[2], "subsequence returns ascending indices")
 r = matcher.filter("ont", { { text = "Font size", path = "Settings" } }, 10)
 assert_true(r[1]._match_indices and r[1]._match_indices[1] == 2, "filter attaches _match_indices")
 
+-- Frecency boost: a frequently used item outranks a better fzy match.
+local boost = 4 -- large enough to flip any fzy score in this set
+r = matcher.filter("book", {
+    { text = "X bookend", _freq_boost = boost },
+    { text = "Book information" },
+}, 30)
+assert_true(r[1].text == "X bookend", "frecency boost outranks fzy score")
+
+-- Empty query: entries sort by frecency alone (zoxide-like default view).
+local now = os.time()
+r = matcher.filter("", {
+    { text = "Rarely used", _freq_boost = matcher.boost({ c = 1, t = now - 40 * 86400 }, now) },
+    { text = "Often used", _freq_boost = matcher.boost({ c = 20, t = now }, now) },
+}, 30)
+assert_true(r[1].text == "Often used", "empty query sorts by frecency")
+
+-- Recency decay: same count, older last-use → smaller boost.
+local fresh = matcher.boost({ c = 5, t = now }, now)
+local stale = matcher.boost({ c = 5, t = now - 40 * 86400 }, now)
+assert_true(fresh > stale, "recent use boosts more than stale use")
+
+-- No usage record → no boost, nothing breaks.
+assert_true(matcher.boost(nil) == 0, "nil usage record yields zero boost")
+
 if failures == 0 then
     print("all tests passed")
 else

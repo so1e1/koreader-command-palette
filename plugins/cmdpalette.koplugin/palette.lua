@@ -5,9 +5,11 @@ local Font = require("ui/font")
 local FrameContainer = require("ui/widget/container/framecontainer")
 local Geom = require("ui/geometry")
 local Input = require("device").input
+local Device = require("device")
 local HorizontalGroup = require("ui/widget/horizontalgroup")
 local HorizontalSpan = require("ui/widget/horizontalspan")
 local IconButton = require("ui/widget/iconbutton")
+local Button = require("ui/widget/button")
 local RightContainer = require("ui/widget/container/rightcontainer")
 local LineWidget = require("ui/widget/linewidget")
 local FocusManager = require("ui/widget/focusmanager")
@@ -158,6 +160,15 @@ function Palette.open(menu_items, on_close)
     local logger = require("logger")
     local entries = Palette.collect_entries(menu_items)
     logger.dbg("cmdpalette: harvested entries=", #entries)
+    -- zoxide-style frecency: frequently/recently used items rank higher
+    local usage = G_reader_settings:readSetting("cmdpalette_usage") or {}
+    local now = os.time()
+    local function entry_key(e)
+        return (e.path and e.path .. " › " .. e.text) or e.text
+    end
+    for _, e in ipairs(entries) do
+        e._freq_boost = matcher.boost(usage[entry_key(e)], now)
+    end
     if #entries == 0 then
         UIManager:show(InfoMessage:new({ text = _("No menu actions found for this context.") }))
         return
@@ -172,6 +183,14 @@ function Palette.open(menu_items, on_close)
     local input_text -- assigned below, referenced by its own closures
 
     local function run_entry(e)
+        -- frecency bookkeeping: bump count/last-use, persist in settings
+        local key = entry_key(e)
+        local u = usage[key] or { c = 0, t = 0 }
+        u.c = u.c + 1
+        u.t = os.time()
+        usage[key] = u
+        G_reader_settings:saveSetting("cmdpalette_usage", usage)
+        require("logger").dbg("cmdpalette: run item:", key)
         modal:onClose()
         e.callback()
     end
@@ -200,6 +219,9 @@ function Palette.open(menu_items, on_close)
                 callback = function()
                     run_entry(e)
                 end,
+                -- original harvested entry, used by on_enter so Enter runs
+                -- run_entry once (item.callback would recurse through it)
+                _entry = e,
                 -- consumed by apply_match_highlights (via Menu.updateItems)
                 _matched_ranges = match_ranges,
             }
@@ -230,6 +252,7 @@ function Palette.open(menu_items, on_close)
     local last_filter_query = nil
     local debounce_action = nil -- pending debounced filter task
     local function update_results(query)
+        require("logger").dbg("cmdpalette: filter:", query)
         local filtered = matcher.filter(query, entries, MAX_RESULTS)
         current_first = filtered[1]
         last_filter_query = query
@@ -351,10 +374,15 @@ function Palette.open(menu_items, on_close)
             UIManager:unschedule(debounce_action)
             debounce_action = nil
         end
-        -- a highlighted result wins over "top result" and filtering
-        local focused_item = results_menu:getFocusItem()
-        if focused_item and focused_item.entry then
-            run_entry(focused_item.entry)
+        -- a highlighted result wins over "top result" and filtering.
+        -- getFocusItem returns the MenuItemWidget, which wraps our item
+        -- as .entry; our item stores the original harvested entry as
+        -- _entry. Running through item.callback would recurse into
+        -- run_entry again — run the original entry directly.
+        local fi = results_menu:getFocusItem()
+        local focused_item = type(fi) == "table" and (fi.entry or fi) or nil
+        if focused_item and focused_item._entry then
+            run_entry(focused_item._entry)
             return
         end
         if q ~= last_filter_query then
@@ -365,7 +393,8 @@ function Palette.open(menu_items, on_close)
             run_entry(current_first)
         end
     end
-    input_text.enter_callback = on_enter
+    -- Enter is handled in the input_text:onKeyPress override below (the
+    -- InputText "Press" default inserts a newline and defers enter_callback).
 
     -- Close button lives in its own header row, visually separated from the
     -- input: same-row placement read as "clear input" while it closes the
@@ -374,13 +403,28 @@ function Palette.open(menu_items, on_close)
         icon = "close",
         width = Screen:scaleBySize(32),
         height = Screen:scaleBySize(32),
+        -- Enlarge the tap target (~4 mm): on e-ink devices the bare 32px
+        -- icon is too small for a finger, taps kept missing the button.
+        padding = Screen:scaleBySize(10),
         callback = function()
             modal:onClose()
         end,
     })
+    -- Text label reads unambiguously on e-ink; the core VirtualKeyboard has
+    -- no built-in hide key, so this is the only affordance users get.
+    local keyboard_button = Button:new({
+        text = _("Hide KB"),
+        callback = function()
+            input_text:onCloseKeyboard()
+        end,
+    })
     local header = RightContainer:new({
         dimen = Geom:new({ w = screen_w, h = header_height }),
-        close_button,
+        HorizontalGroup:new({
+            keyboard_button,
+            HorizontalSpan:new({ width = Screen:scaleBySize(8) }),
+            close_button,
+        }),
     })
 
     local frame = FrameContainer:new({
@@ -411,6 +455,11 @@ function Palette.open(menu_items, on_close)
         dimen = Geom:new({ w = screen_w, h = screen_h }),
         name = "cmdpalette_modal",
     })
+    -- Like InputDialog (inputdialog.lua:125): while the virtual keyboard is
+    -- shown it sits on top of the window stack, and unconsumed taps are only
+    -- offered to is_always_active widgets — without this flag the palette
+    -- (close button, results) would go dead while the keyboard is open.
+    modal.is_always_active = true
     modal.key_events = {
         Close = { Input.group.Back },
         PaletteNextPage = { Input.group.PgFwd },
@@ -419,7 +468,21 @@ function Palette.open(menu_items, on_close)
     -- InputText:onFocus calls parent:getFocusableWidgetXY when focused;
     -- we have a single fixed input line, so satisfy the contract with no-ops
     function modal:onSwitchFocus(inputbox)
+        if self._current_input and self._current_input ~= inputbox then
+            self._current_input:unfocus()
+        end
         self._current_input = inputbox
+        inputbox:focus()
+        -- Mirror MultiInputDialog:onSwitchFocus: tapping an input line brings
+        -- up the virtual keyboard (unless the user has a hardware keyboard and
+        -- chose to hide the virtual one).
+        if
+            (Device:hasKeyboard() or Device:hasScreenKB())
+            and G_reader_settings:nilOrFalse("virtual_keyboard_enabled")
+        then
+            return
+        end
+        self:onShowKeyboard()
     end
     function modal:getFocusableWidgetXY(inputbox)
         return input_text.dimen
@@ -446,6 +509,13 @@ function Palette.open(menu_items, on_close)
             return modal:onPalettePrevPage()
         elseif key["Back"] then
             return modal:onClose()
+        elseif key["Press"] then
+            -- Enter: run the focused/top result ourselves and consume the
+            -- event. Default InputText behaviour would insert a newline and
+            -- fire enter_callback 0.3 s later, and the event would also
+            -- reach the results Menu, which runs the focused item again.
+            on_enter()
+            return true
         elseif key["Down"] then
             -- move selection into the results list, then walk it
             if not results_menu:getFocusItem() then
@@ -459,6 +529,35 @@ function Palette.open(menu_items, on_close)
             return true
         end
         return input_on_key_press(self, key)
+    end
+
+    -- Keep the results list tappable above the virtual keyboard: on
+    -- touch-only devices the keyboard covers the lower half of the
+    -- screen, so shrink the menu while it is shown and restore after.
+    local base_menu_height = screen_h - Screen:scaleBySize(48) - header_height
+    local min_menu_height = Screen:scaleBySize(150)
+    local function relayout_results()
+        local kb = input_text.keyboard
+        local kb_h = 0
+        if kb and kb.visible and kb.dimen and kb.dimen.h then
+            kb_h = kb.dimen.h
+        end
+        results_menu.height = math.max(base_menu_height - kb_h, min_menu_height)
+        results_menu.dimen.h = results_menu.height
+        results_menu.inner_dimen.h = results_menu.height - 2 * results_menu.border_size
+        results_menu:_recalculateDimen()
+        results_menu:updateItems()
+        require("logger").dbg("cmdpalette: relayout kb_h=", kb_h, " menu_h=", results_menu.height)
+    end
+    local orig_show_kbd = InputText.onShowKeyboard
+    local orig_close_kbd = InputText.onCloseKeyboard
+    function input_text:onShowKeyboard(...)
+        orig_show_kbd(self, ...)
+        relayout_results()
+    end
+    function input_text:onCloseKeyboard(...)
+        orig_close_kbd(self, ...)
+        relayout_results()
     end
 
     function modal.onPaletteNextPage()
@@ -480,6 +579,8 @@ function Palette.open(menu_items, on_close)
     end
     function modal.onCloseWidget()
         active_modal = nil
+        -- don't leave the virtual keyboard hovering over the reader
+        input_text:onCloseKeyboard()
         if on_close then
             on_close()
         end
@@ -500,12 +601,10 @@ function Palette.open(menu_items, on_close)
 
     active_modal = modal
     UIManager:show(modal)
-    -- Virtual keyboard only on touch-only devices; with a physical
-    -- keyboard the input field is focused and receives keys directly.
-    local Device = require("device")
-    if not Device:hasKeyboard() then
-        input_text:onShowKeyboard()
-    end
+    -- No auto-shown virtual keyboard: on touch-only devices it covers the
+    -- results list and makes items untappable. The user taps the input
+    -- field to summon it (InputText's own tap handler shows it), and hides
+    -- it with the keyboard's own dismiss control when the list is needed.
     input_text:focus()
 end
 

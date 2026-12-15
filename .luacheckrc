@@ -17,4 +17,11 @@ read_globals = {
 
 exclude_files = {
     "lib/mobdebug.lua", -- vendored mobdebug
+    "tests/luaunit.lua", -- vendored LuaUnit (BSD): third-party code, not our lint style
+    "vendor/", -- vendored KOReader core copy, linted upstream
+}
+
+-- Test suite: LuaUnit discovers Test* tables in _G.
+files["tests/test_matcher.lua"] = {
+    globals = { "TestMatcher" },
 }

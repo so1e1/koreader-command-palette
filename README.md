@@ -83,7 +83,7 @@ vendor/koreader/        # shallow clone of KOReader (API reference + emulator)
 main.lua                # plugin entry, menu + dispatcher registration
 palette.lua             # UI: InputDialog + live results Menu
 matcher.lua             # pure scoring/filter logic (unit-tested)
-tests/test_matcher.lua  # luajit tests/test_matcher.lua
+tests/test_matcher.lua  # LuaUnit suite: luajit tests/test_matcher.lua
 ```
 
 Tooling (no root required):
@@ -92,13 +92,40 @@ Tooling (no root required):
 - `make fmt` / `make fmt-check` — StyLua (`call_parentheses = "Input"`,
   to keep the codebase's `Foo:new{...}` style)
 - `make check` — fmt-check + lint
-- `make test` — matcher unit tests on LuaJIT
+- `make test` — matcher unit tests (LuaUnit, vendored in `tests/`, zero deps)
 - `make install MOUNT=/path/to/reader` — copy to a USB-mounted KOReader
 
 Run in the desktop emulator for fast iteration: `cd vendor/koreader && ./kodev run`.
 
 This repo is included in [koreader/contrib](https://github.com/koreader/contrib)
 as a git submodule (`cmdpalette.koplugin`).
+
+## Performance
+
+Measured on a PocketBook e-ink reader (single-core ARM @ ~1 GHz, 512 MB RAM,
+LuaJIT 2.1) with `require("ui/time")` inside the running UI loop; numbers vary
+roughly ±15 % between runs, and the first run after a cold start is slower.
+
+Fuzzy filter over a full harvest of 1792 menu entries, whole-word query:
+
+| Stage | Time |
+|---|---|
+| Baseline (DP matrix computed twice per match) | 92 ms |
+| Single DP pass (positions() returns the score) | 56 ms |
+| Byte-wise fzy + pre-lowered keys + original-case bonuses | 43 ms |
+
+The prefix survivor cache narrows the pool as the query grows: `book` scores
+the full 1792 entries, `bookm` only the 55 survivors. Opening the palette
+(\~1800 commands, incl. lazy `tab_item_table` build and frecency sort):
+
+| Stage | Time |
+|---|---|
+| First open (cold harvest + sort) | ~230 ms |
+| Reopen (cached harvest + memoized order) | ~110–160 ms |
+| Opening with debug logging enabled (removed) | ~1900 ms |
+
+Static priority weighting and frecency boost add ~10 ms per open; the empty
+query order is memoized and rebuilt only after a command is run.
 
 ## License
 

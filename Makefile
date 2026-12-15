@@ -4,10 +4,10 @@ KO := vendor/koreader
 .PHONY: lint fmt fmt-check check install test dist
 
 fmt:
-	stylua main.lua tests/
+	stylua main.lua tests/test_matcher.lua
 
 fmt-check:
-	stylua --check main.lua tests/
+	stylua --check main.lua tests/test_matcher.lua
 
 lint:
 	selene main.lua palette.lua matcher.lua

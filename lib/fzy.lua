@@ -45,24 +45,26 @@ function fzy.has_match(needle, haystack, case_sensitive)
 end
 
 local function is_lower(c)
-    return c:match("%l")
+    return c >= 97 and c <= 122 -- a-z
 end
 
 local function is_upper(c)
-    return c:match("%u")
+    return c >= 65 and c <= 90 -- A-Z
 end
 
 local function precompute_bonus(haystack)
     local match_bonus = {}
 
-    local last_char = "/"
+    local last_char = string.byte("/") -- 47
     for i = 1, string.len(haystack) do
-        local this_char = haystack:sub(i, i)
-        if last_char == "/" or last_char == "\\" then
+        local this_char = haystack:byte(i)
+        if last_char == 47 then -- "/"
             match_bonus[i] = SCORE_MATCH_SLASH
-        elseif last_char == "-" or last_char == "_" or last_char == " " then
+        elseif last_char == 92 then -- "\"
+            match_bonus[i] = SCORE_MATCH_SLASH
+        elseif last_char == 45 or last_char == 95 or last_char == 32 then -- "-" "_" " "
             match_bonus[i] = SCORE_MATCH_WORD
-        elseif last_char == "." then
+        elseif last_char == 46 then -- "."
             match_bonus[i] = SCORE_MATCH_DOT
         elseif is_lower(last_char) and is_upper(this_char) then
             match_bonus[i] = SCORE_MATCH_CAPITAL
@@ -76,12 +78,19 @@ local function precompute_bonus(haystack)
     return match_bonus
 end
 
-local function compute(needle, haystack, D, M, case_sensitive)
+local function compute(needle, haystack, D, M, case_sensitive, bonus_haystack)
     -- Note that the match bonuses must be computed before the arguments are
     -- converted to lowercase, since there are bonuses for camelCase.
-    local match_bonus = precompute_bonus(haystack)
+    -- bonus_haystack allows scoring a pre-lowered haystack while deriving
+    -- bonuses from the original text (callers pre-lower for speed). Bonus
+    -- indices must align with matrix columns, so a length-changing lowercase
+    -- (rare Unicode folds) falls back to the lowered string.
     local n = string.len(needle)
     local m = string.len(haystack)
+    if bonus_haystack and string.len(bonus_haystack) ~= m then
+        bonus_haystack = nil
+    end
+    local match_bonus = precompute_bonus(bonus_haystack or haystack)
 
     if not case_sensitive then
         needle = string.lower(needle)
@@ -90,9 +99,11 @@ local function compute(needle, haystack, D, M, case_sensitive)
 
     -- Because lua only grants access to chars through substring extraction,
     -- get all the characters from the haystack once now, to reuse below.
-    local haystack_chars = {}
+    -- Byte-based: sub()/find() are byte-oriented too, so this is exactly
+    -- the old per-character string comparison, minus m string allocations.
+    local haystack_bytes = {}
     for i = 1, m do
-        haystack_chars[i] = haystack:sub(i, i)
+        haystack_bytes[i] = haystack:byte(i)
     end
 
     for i = 1, n do
@@ -101,10 +112,10 @@ local function compute(needle, haystack, D, M, case_sensitive)
 
         local prev_score = SCORE_MIN
         local gap_score = i == n and SCORE_GAP_TRAILING or SCORE_GAP_INNER
-        local needle_char = needle:sub(i, i)
+        local needle_byte = needle:byte(i)
 
         for j = 1, m do
-            if needle_char == haystack_chars[j] then
+            if needle_byte == haystack_bytes[j] then
                 local score = SCORE_MIN
                 if i == 1 then
                     score = ((j - 1) * SCORE_GAP_LEADING) + match_bonus[j]
@@ -136,7 +147,7 @@ end
 -- Returns:
 --   number: higher scores indicate better matches. See also `get_score_min`
 --     and `get_score_max`.
-function fzy.score(needle, haystack, case_sensitive)
+function fzy.score(needle, haystack, case_sensitive, bonus_haystack)
     local n = string.len(needle)
     local m = string.len(haystack)
 
@@ -147,7 +158,7 @@ function fzy.score(needle, haystack, case_sensitive)
     else
         local D = {}
         local M = {}
-        compute(needle, haystack, D, M, case_sensitive)
+        compute(needle, haystack, D, M, case_sensitive, bonus_haystack)
         return M[n][m]
     end
 end
@@ -167,7 +178,7 @@ end
 --   {int,...}: indices, where `indices[n]` is the location of the `n`th
 --     character of `needle` in `haystack`.
 --   number: the same matching score returned by `score`
-function fzy.positions(needle, haystack, case_sensitive)
+function fzy.positions(needle, haystack, case_sensitive, bonus_haystack)
     local n = string.len(needle)
     local m = string.len(haystack)
 
@@ -183,7 +194,7 @@ function fzy.positions(needle, haystack, case_sensitive)
 
     local D = {}
     local M = {}
-    compute(needle, haystack, D, M, case_sensitive)
+    compute(needle, haystack, D, M, case_sensitive, bonus_haystack)
 
     local positions = {}
     local match_required = false

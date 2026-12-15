@@ -22,6 +22,7 @@ local Size = require("ui/size")
 local UIManager = require("ui/uimanager")
 local Utf8Proc = require("ffi/utf8proc")
 local util = require("util")
+local T = require("ffi/util").template
 local VerticalGroup = require("ui/widget/verticalgroup")
 local VerticalSpan = require("ui/widget/verticalspan")
 local WidgetContainer = require("ui/widget/container/widgetcontainer")
@@ -82,6 +83,9 @@ local MAX_MENU_DEPTH = 10
 local MAX_RESULTS = 60
 -- The currently open full-screen modal, if any.
 local active_modal
+-- Harvest cache, invalidated when the menu tree root changes (see
+-- Palette.open) and after a command runs (usage → new frecency order).
+local cache = { source = nil, entries = nil, sorted = nil }
 
 local function entry_text(item)
     if item.text_func then
@@ -119,7 +123,16 @@ local function harvest(item_table, breadcrumb, depth, out)
             if text then
                 local path = breadcrumb and (breadcrumb .. " › " .. text) or text
                 if item.callback and entry_enabled(item) then
-                    table.insert(out, { text = text, path = breadcrumb, callback = item.callback })
+                    local e = {
+                        text = text,
+                        path = breadcrumb,
+                        callback = item.callback,
+                        _item = item,
+                        -- pre-lowered text for the filter; Utf8Proc handles
+                        -- non-ASCII (string.lower is ASCII-only)
+                        _lower = Utf8Proc.lowercase(text),
+                    }
+                    table.insert(out, e)
                 end
                 local sub = item.sub_item_table
                 if item.sub_item_table_func then
@@ -247,15 +260,62 @@ function Palette.open(menu_items, on_close)
     if active_modal then
         return
     end
-    local logger = require("logger")
-    local entries = Palette.collect_entries(menu_items)
-    logger.dbg("cmdpalette: harvested entries=", #entries)
+    -- Kernel-practice cache: the core builds menu.tab_item_table once and
+    -- keeps it (setUpdateItemTable on explicit events); harvest the palette
+    -- list from that same table only when the root reference changes
+    -- (menu rebuild, mode switch, restart). Cached entries share the
+    -- core's strings and callbacks — no data duplication.
+    if not cache.entries or cache.source ~= menu_items then
+        cache.entries = Palette.collect_entries(menu_items)
+        cache.source = menu_items
+        cache.sorted = nil
+    end
+    local entries = cache.entries
+    -- TouchMenu practice: text_func items (e.g. state labels) are evaluated
+    -- on every display, so refresh cached texts instead of snapshotting them.
+    local text_changed = false
+    for _, e in ipairs(entries) do
+        local item = e._item
+        if item and item.text_func then
+            local t = entry_text(item)
+            if t and t ~= e.text then
+                e.text = t
+                e._lower = Utf8Proc.lowercase(t)
+                text_changed = true
+            end
+        end
+    end
+    if text_changed then
+        cache.sorted = nil -- frecency keys follow the (possibly new) texts
+    end
+    -- bench instrumentation, only with G_reader_settings dev_cmdpalette_debug=true
+    local bench
+    if G_reader_settings:isTrue("dev_cmdpalette_debug") then
+        -- uses KOReader's own time helpers (frontend/ui/time.lua), monotonic clock
+        local time_mod = require("ui/time")
+        local _bench_f = io.open("/tmp/pal_bench.log", "a")
+        local _t = time_mod.now()
+        if _bench_f then
+            _bench_f:write("=== open ===\n")
+        end
+        bench = function(stage)
+            if _bench_f then
+                _bench_f:write(string.format("%s=%.0fms\n", stage, time_mod.to_ms(time_mod.since(_t))))
+                _bench_f:flush()
+                _t = time_mod.now()
+            end
+        end
+    else
+        bench = function() end
+    end
+    bench("collect")
     -- zoxide-style frecency: frequently/recently used items rank higher
     local usage = G_reader_settings:readSetting("cmdpalette_usage") or {}
     local now = os.time()
     for _, e in ipairs(entries) do
         e._freq_boost = matcher.boost(usage[entry_key(e)], now)
     end
+    bench("boost")
     if #entries == 0 then
         UIManager:show(InfoMessage:new({ text = _("No menu actions found for this context.") }))
         return
@@ -277,7 +337,8 @@ function Palette.open(menu_items, on_close)
         u.t = os.time()
         usage[key] = u
         G_reader_settings:saveSetting("cmdpalette_usage", usage)
-        require("logger").dbg("cmdpalette: run item:", key)
+        -- usage changed → frecency order changes on the next open
+        cache.sorted = nil
         modal:onClose()
         -- Some menu callbacks assume a TouchMenu context and may error on
         -- nil arguments; a foreign bug must not take KOReader down.
@@ -285,7 +346,7 @@ function Palette.open(menu_items, on_close)
         if not ok then
             require("logger").err("cmdpalette: command failed:", err)
             UIManager:show(InfoMessage:new({
-                text = _("Command failed: ") .. tostring(err),
+                text = T(_("Command failed: %1"), tostring(err)),
                 timeout = 5,
             }))
         end
@@ -346,10 +407,45 @@ function Palette.open(menu_items, on_close)
     end
 
     local last_filter_query = nil
+    -- Full match list of the previous text query; when the next query is a
+    -- strict extension of it (fzf practice), only survivors are re-scored.
+    local last_matches = nil
     local debounce_action = nil -- pending debounced filter task
     local function update_results(query)
-        require("logger").dbg("cmdpalette: filter:", query)
-        local filtered = matcher.filter(query, entries, MAX_RESULTS)
+        local filtered
+        if query == "" then
+            -- Transitioning from a text query: match highlights from the
+            -- old query linger on entries (the cached sorted list is reused,
+            -- so sort_all's reset does not run). Clear them once per
+            -- transition; matches outside the shown window may also carry
+            -- stale indices, so walk the full entry list.
+            if last_filter_query ~= "" then
+                for _, e in ipairs(entries) do
+                    e._match_indices = nil
+                end
+            end
+            -- Empty query: no fuzzy pass, just the memoized frecency order
+            -- (rebuilt after commands run, which changes the order).
+            if not cache.sorted then
+                cache.sorted = matcher.sort_all(entries)
+            end
+            filtered = cache.sorted
+        else
+            -- Strict extension of the previous query: any item that failed
+            -- the previous query cannot match this one, so score survivors
+            -- only (fzf's prefix cache). Full list, untruncated — build_
+            -- result_items applies MAX_RESULTS on display.
+            local pool = entries
+            if last_matches
+                and last_filter_query ~= ""
+                and #query > #last_filter_query
+                and query:sub(1, #last_filter_query) == last_filter_query
+            then
+                pool = last_matches
+            end
+            filtered = matcher.filter(query, pool)
+            last_matches = filtered
+        end
         current_first = filtered[1]
         last_filter_query = query
         local items = build_result_items(filtered)
@@ -457,7 +553,7 @@ function Palette.open(menu_items, on_close)
         end
         UIManager:scheduleIn(0.5, debounce_action)
     end
-    for _, method in ipairs({ "addChars", "delChar", "delNextChar" }) do
+    for _, method in ipairs({ "addChars", "delChar", "delNextChar", "setText" }) do
         local orig = InputText[method]
         input_text[method] = function(self, ...)
             orig(self, ...)
@@ -499,9 +595,10 @@ function Palette.open(menu_items, on_close)
         icon = "close",
         width = Screen:scaleBySize(32),
         height = Screen:scaleBySize(32),
-        -- Enlarge the tap target (~4 mm): on e-ink devices the bare 32px
-        -- icon is too small for a finger, taps kept missing the button.
-        padding = Screen:scaleBySize(10),
+        -- Enlarge the tap target (~5 mm): on e-ink devices the bare 32px
+        -- icon is too small for a finger, and it sits in the top corner
+        -- where the thumb reach is worst.
+        padding = Screen:scaleBySize(12),
         callback = function()
             modal:onClose()
         end,
@@ -630,7 +727,11 @@ function Palette.open(menu_items, on_close)
     -- Keep the results list tappable above the virtual keyboard: on
     -- touch-only devices the keyboard covers the lower half of the
     -- screen, so shrink the menu while it is shown and restore after.
-    local base_menu_height = screen_h - Screen:scaleBySize(48) - header_height
+    -- Bottom inset (~thumb zone): the last items must not sit flush with
+    -- the screen edge — with a hand-wrapped reader the thumb slips off the
+    -- bezel when the tap row borders the edge.
+    local bottom_inset = Screen:scaleBySize(64)
+    local base_menu_height = screen_h - bottom_inset - header_height
     local min_menu_height = Screen:scaleBySize(150)
     local function relayout_results()
         local kb = input_text.keyboard
@@ -643,7 +744,6 @@ function Palette.open(menu_items, on_close)
         results_menu.inner_dimen.h = results_menu.height - 2 * results_menu.border_size
         results_menu:_recalculateDimen()
         results_menu:updateItems()
-        require("logger").dbg("cmdpalette: relayout kb_h=", kb_h, " menu_h=", results_menu.height)
     end
     local orig_show_kbd = InputText.onShowKeyboard
     local orig_close_kbd = InputText.onCloseKeyboard
@@ -661,7 +761,6 @@ function Palette.open(menu_items, on_close)
         return true
     end
     function modal.onPalettePrevPage()
-        require("logger").info("cmdpalette: modal PrevPage")
         results_menu:onPrevPage()
         return true
     end
@@ -693,7 +792,10 @@ function Palette.open(menu_items, on_close)
     input_text.parent = modal -- set after modal exists (nil at construction)
 
     local query = Utf8Proc.lowercase(input_text.text)
+    bench("widgets")
     update_results(query)
+    bench("first_filter")
+    bench("total")
 
     active_modal = modal
     UIManager:show(modal)

@@ -11,16 +11,21 @@ local fzy = require("lib.fzy")
 local M = {}
 
 --- Score a single item text against the query.
+-- bonus_text: optional original-case text for fzy's match bonuses (the
+-- match itself runs against `text`, which callers may have pre-lowered).
 -- @treturn number|nil score (nil = no match)
 -- @treturn table|nil indices: byte offsets of matched characters in text
-function M.score(query, text)
+function M.score(query, text, bonus_text)
     if query == "" then
         return 1
     end
     if not fzy.has_match(query, text) then
         return nil
     end
-    return fzy.score(query, text), fzy.positions(query, text)
+    -- positions() runs the DP once and returns the score with it; calling
+    -- fzy.score() separately would run the same DP matrix a second time.
+    local indices, s = fzy.positions(query, text, nil, bonus_text)
+    return s, indices
 end
 
 --- Frecency boost from a usage record {c = count, t = last use (os.time)}.
@@ -39,12 +44,28 @@ end
 -- entries: array of { text = ..., path = "…" (unused for matching),
 -- callback = fn, _freq_boost = number|nil }
 -- @treturn array of the same entries, best matches first, capped at limit
+local function score_cmp(a, b)
+    if a._score ~= b._score then
+        return a._score > b._score
+    end
+    return a.text < b.text
+end
+
 function M.filter(query, entries, limit)
     local q = query:lower()
     local results = {}
     for _, e in ipairs(entries) do
-        local s, indices = M.score(q, e.text:lower())
-        if s then
+        -- palette pre-lowers texts (see harvest); fall back for bare entries
+        local t = e._lower
+        if t == nil then
+            t = e.text:lower()
+        end
+        if fzy.has_match(q, t) then
+            -- Score the match: fzy derives word/capital bonuses from the
+            -- original-case text, so pass it as the bonus source while the
+            -- match itself runs against the pre-lowered copy. For bare
+            -- entries without _lower both are the lowered text, as before.
+            local s, indices = M.score(q, t, e.text)
             -- boost adds to the fzy score (both "bigger is better").
             -- Static priorities count 10x less than usage history so one
             -- actual use always outranks any built-in promotion.
@@ -53,15 +74,29 @@ function M.filter(query, entries, limit)
             table.insert(results, e)
         end
     end
-    table.sort(results, function(a, b)
-        if a._score ~= b._score then
-            return a._score > b._score
+    table.sort(results, score_cmp)
+    if limit then
+        while #results > limit do
+            table.remove(results)
         end
-        return a.text < b.text
-    end)
-    while #results > (limit or 200) do
-        table.remove(results)
     end
+    return results
+end
+
+--- Full list in no-query order (frecency + static priority), like filter
+-- for an empty query, minus the fuzzy scoring pass. Clears stale highlight
+-- ranges left over from a previous text filter. Memoized by the palette:
+-- see palette.lua cache.
+function M.sort_all(entries)
+    for _, e in ipairs(entries) do
+        e._score = (e._freq_boost or 0) + (e._static_priority or 0) * 0.1
+        e._match_indices = nil
+    end
+    local results = {}
+    for i = 1, #entries do
+        results[i] = entries[i]
+    end
+    table.sort(results, score_cmp)
     return results
 end
 

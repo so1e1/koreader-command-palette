@@ -122,10 +122,14 @@ the full 1792 entries, `bookm` only the 55 survivors. Opening the palette
 |---|---|
 | First open (cold harvest + sort) | ~230 ms |
 | Reopen (cached harvest + memoized order) | ~110–160 ms |
-| Opening with debug logging enabled (removed) | ~1900 ms |
 
 Static priority weighting and frecency boost add ~10 ms per open; the empty
 query order is memoized and rebuilt only after a command is run.
+
+To reproduce: enable the `dev_cmdpalette_debug` KOReader setting — each palette
+open appends stage timings (`collect`, `boost`, `widgets`, `first_filter`,
+`total`) to `/tmp/pal_bench.log`. The flag is off by default and inert on
+devices.
 
 ## License
 

@@ -114,27 +114,13 @@ function CommandPalette:addToMainMenu(menu_items)
 end
 
 function CommandPalette:onCmdPaletteOpen()
-    local logger = require("logger")
-    logger.dbg("cmdpalette: handler entered, menu=", self.ui and self.ui.menu)
     local menu = self.ui and self.ui.menu
-    logger.dbg(
-        "cmdpalette: open tab_built=",
-        menu and (menu.tab_item_table ~= nil),
-        " has_set=",
-        menu and (menu.setUpdateItemTable ~= nil)
-    )
     -- menu_items is filled lazily on first menu open (setUpdateItemTable);
     -- build it now so the palette sees the full tree without the user
     -- having opened the menu first.
     if menu and menu.tab_item_table == nil and menu.setUpdateItemTable then
         menu:setUpdateItemTable()
     end
-    logger.dbg(
-        "cmdpalette: after build tab_item_table=",
-        menu and (menu.tab_item_table ~= nil),
-        " menu=",
-        menu and menu.name
-    )
     -- menu.tab_item_table is the array tree (harvestable); menu_items is a hash registry
     palette.open(menu and (menu.tab_item_table or menu.menu_items))
     return true

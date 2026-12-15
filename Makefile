@@ -1,7 +1,7 @@
 RUNTIME := main.lua palette.lua matcher.lua _meta.lua lib
 KO := vendor/koreader
 
-.PHONY: lint fmt fmt-check check install test
+.PHONY: lint fmt fmt-check check install test dist
 
 fmt:
 	stylua main.lua tests/
@@ -26,3 +26,19 @@ install:
 test:
 	@command -v luajit >/dev/null && luajit tests/test_matcher.lua \
 		|| echo "no luajit available; matcher tests skipped"
+
+# Release zip: runtime files + README/LICENSE only (no vendor/tests/docs).
+# Upload with: gh release upload v0.1.0 /tmp/cmdpalette.zip --clobber
+dist:
+	@command -v zip >/dev/null || { echo "zip not available"; exit 1; }
+	rm -f /tmp/cmdpalette.zip /tmp/cmdpalette.koplugin
+	cp -r . /tmp/cmdpalette.koplugin
+	rm -rf /tmp/cmdpalette.koplugin/vendor /tmp/cmdpalette.koplugin/tests \
+	       /tmp/cmdpalette.koplugin/tools /tmp/cmdpalette.koplugin/docs \
+	       /tmp/cmdpalette.koplugin/.git /tmp/cmdpalette.koplugin/Makefile \
+	       /tmp/cmdpalette.koplugin/.gitignore /tmp/cmdpalette.koplugin/.luacheckrc \
+	       /tmp/cmdpalette.koplugin/selene.toml /tmp/cmdpalette.koplugin/stylua.toml \
+	       /tmp/cmdpalette.koplugin/koreader.yml
+	cd /tmp && zip -qr cmdpalette.zip cmdpalette.koplugin/
+	rm -rf /tmp/cmdpalette.koplugin
+	@echo "wrote /tmp/cmdpalette.zip"

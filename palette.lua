@@ -142,10 +142,100 @@ local function harvest(item_table, breadcrumb, depth, out)
 end
 
 --- Collect executable entries from a menu_items tree.
+--
+-- Every entry gets a `_static_priority`:
+--   * popular commands get a small positive head start (see
+--     DEFAULT_PRIORITIES), so an empty query shows useful actions
+--     before the long tail of settings;
+--   * choice sub-trees (dictionary download lists, translation language
+--     pickers, file extension association) and "setting: value" items
+--     get negative priorities — they are reachable by typing, they just
+--     do not deserve top-60 slots with an empty query;
+--   * anything else defaults to 0.
+--
+-- Static priority contributes 10x less than usage history (see
+-- matcher.filter): one actual use outranks any built-in promotion.
+-- Per-command overrides/additions: settings key `cmdpalette_priorities`,
+-- a map of entry key ("path › text" / "text") → number, added at full
+-- weight so the user can push a command anywhere they want.
+
+local DEFAULT_PRIORITIES = {
+    -- navigation
+    ["Table of contents"] = 10,
+    ["Bookmarks"] = 10,
+    ["Book map"] = 9,
+    ["Go to page"] = 9,
+    ["Skim document"] = 9,
+    ["Fulltext search"] = 9,
+    ["Dictionary lookup"] = 9,
+    -- display / light
+    ["Night mode"] = 8,
+    ["Frontlight"] = 8,
+    -- common actions
+    ["Favorites"] = 7,
+    ["Autoturn"] = 7,
+    ["Book information"] = 6,
+    ["Vocabulary builder"] = 6,
+    ["Dictionary lookup history"] = 5,
+    -- plugins / sync
+    ["News downloader (RSS/Atom) > Sync news feeds"] = 5,
+    ["News downloader (RSS/Atom) > Go to news folder"] = 5,
+    ["Wallabag > Download new articles from server"] = 5,
+    ["Calibre > Connect"] = 5,
+    -- system
+    ["Network > Wi-Fi connection"] = 5,
+    ["Network > SSH server > SSH server"] = 4,
+    ["Exit > Restart KOReader"] = 4,
+    ["Exit > Reboot the device"] = 3,
+    ["Exit > Power off"] = 3,
+}
+
+-- Choice subtrees: hundreds of one-shot "pick a value" leaves that are
+-- useful to type for, never to browse. Strongly demoted.
+local DEMOTED_PREFIXES = {
+    "Settings > Dictionary settings > Download dictionaries",
+    "Settings > Translation settings > Translate from:",
+    "Settings > Translation settings > Translate to:",
+    "Device > Associate file extensions",
+    "Language",
+    "Device > Keyboard > Keyboard layouts:",
+}
+
+local function entry_key(e)
+    return (e.path and e.path .. " › " .. e.text) or e.text
+end
+
+local function static_priority(path, text)
+    local key = path and (path .. " › " .. text) or text
+    local user = G_reader_settings:readSetting("cmdpalette_priorities")
+    if user and user[key] ~= nil then
+        return user[key]
+    end
+    local default = DEFAULT_PRIORITIES[key]
+    if default then
+        return default
+    end
+    -- "setting: value" items browse worse than they search
+    if text:find(": ") then
+        return -5
+    end
+    if path then
+        for _, prefix in ipairs(DEMOTED_PREFIXES) do
+            if path:sub(1, #prefix) == prefix then
+                return -30
+            end
+        end
+    end
+    return 0
+end
+
 function Palette.collect_entries(menu_items)
     local entries = {}
     if menu_items then
         harvest(menu_items, nil, 0, entries)
+    end
+    for _, e in ipairs(entries) do
+        e._static_priority = static_priority(e.path, e.text)
     end
     return entries
 end
@@ -163,9 +253,6 @@ function Palette.open(menu_items, on_close)
     -- zoxide-style frecency: frequently/recently used items rank higher
     local usage = G_reader_settings:readSetting("cmdpalette_usage") or {}
     local now = os.time()
-    local function entry_key(e)
-        return (e.path and e.path .. " › " .. e.text) or e.text
-    end
     for _, e in ipairs(entries) do
         e._freq_boost = matcher.boost(usage[entry_key(e)], now)
     end

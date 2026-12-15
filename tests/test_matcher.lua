@@ -115,6 +115,36 @@ assert_true(fresh > stale, "recent use boosts more than stale use")
 -- No usage record → no boost, nothing breaks.
 assert_true(matcher.boost(nil) == 0, "nil usage record yields zero boost")
 
+-- Static priority: default "popular" commands rank above unranked ones
+-- with an empty query, at 1/10 weight.
+r = matcher.filter("", {
+    { text = "Obscure setting", _static_priority = 0 },
+    { text = "Table of contents", _static_priority = 10 },
+}, 30)
+assert_true(r[1].text == "Table of contents", "static priority lifts popular commands")
+
+-- One actual use outranks any static promotion (fresh boost > 10 * 0.1).
+r = matcher.filter("", {
+    { text = "Table of contents", _static_priority = 10 },
+    { text = "My used command", _freq_boost = matcher.boost({ c = 1, t = now }, now) },
+}, 30)
+assert_true(r[1].text == "My used command", "usage history outranks static priority")
+
+-- Demoted items ("setting: value" = -5, choice trees = -30) sink below
+-- unranked ones with an empty query...
+r = matcher.filter("", {
+    { text = "Regular command" },
+    { text = "Some setting: disabled", _static_priority = -5 },
+    { text = "Translate to: Abkhaz", _static_priority = -30 },
+}, 30)
+assert_true(r[1].text == "Regular command", "demoted items sink below unranked")
+-- ...but typing a specific query rescues them (fzy score outweighs -3.0).
+r = matcher.filter("abkhaz", {
+    { text = "Regular command" },
+    { text = "Translate to: Abkhaz", _static_priority = -30 },
+}, 30)
+assert_true(r[1].text == "Translate to: Abkhaz", "typed query rescues demoted items")
+
 if failures == 0 then
     print("all tests passed")
 else

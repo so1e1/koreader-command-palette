@@ -45,8 +45,10 @@ function M.filter(query, entries, limit)
     for _, e in ipairs(entries) do
         local s, indices = M.score(q, e.text:lower())
         if s then
-            -- boost adds to the fzy score (both "bigger is better")
-            e._score = s + (e._freq_boost or 0)
+            -- boost adds to the fzy score (both "bigger is better").
+            -- Static priorities count 10x less than usage history so one
+            -- actual use always outranks any built-in promotion.
+            e._score = s + (e._freq_boost or 0) + (e._static_priority or 0) * 0.1
             e._match_indices = indices
             table.insert(results, e)
         end

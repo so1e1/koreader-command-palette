@@ -596,13 +596,13 @@ function Palette.open(menu_items, on_close)
     -- whole palette.
     local close_button = IconButton:new({
         icon = "close",
-        width = Screen:scaleBySize(40),
-        height = Screen:scaleBySize(40),
-        -- Enlarge the tap target (~7 mm): on e-ink devices the bare icon is
+        width = Screen:scaleBySize(50),
+        height = Screen:scaleBySize(50),
+        -- Enlarge the tap target (~8.5 mm): on e-ink devices the bare icon is
         -- too small for a finger, and it sits in the top corner where the
         -- thumb reach is worst. IconButton padding widens the tap zone
         -- without growing the drawn icon.
-        padding = Screen:scaleBySize(20),
+        padding = Screen:scaleBySize(25),
         callback = function()
             modal:onClose()
         end,

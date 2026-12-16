@@ -226,4 +226,48 @@ function TestMatcher:test_score_contract()
     luaunit.assertEquals(matcher.score("", "anything"), 1)
 end
 
+-- Harvest filter: which menu items count as runnable commands.
+function TestMatcher:test_should_harvest_drops_radio_choices()
+    -- radio choice entries ("./docsettings", "Abkhaz (ab)") are unreadable
+    -- outside their parent menu — structural flag, locale-independent.
+    luaunit.assertFalse(
+        matcher.should_harvest(
+            { radio = true, callback = function() end },
+            "Document › Book metadata location",
+            "./docsettings"
+        )
+    )
+    luaunit.assertTrue(
+        matcher.should_harvest({ callback = function() end }, "Document", "Book information")
+    )
+end
+
+function TestMatcher:test_should_harvest_drops_extension_toggles()
+    -- File-extension toggles under "Associate file extensions" read as
+    -- garbage out of context; the same text elsewhere stays.
+    luaunit.assertFalse(
+        matcher.should_harvest(
+            { callback = function() end },
+            "Device › Associate file extensions",
+            "fb2"
+        )
+    )
+    luaunit.assertTrue(
+        matcher.should_harvest({ callback = function() end }, "Device", "Associate file extensions")
+    )
+end
+
+function TestMatcher:test_should_harvest_drops_contextual_about()
+    -- In-setting "About <feature>" documentation is skipped; a bare
+    -- "About" (Help, per-module) stays.
+    luaunit.assertFalse(
+        matcher.should_harvest(
+            { callback = function() end },
+            "Style tweaks (3) › Text › Text direction",
+            "About text direction"
+        )
+    )
+    luaunit.assertTrue(matcher.should_harvest({ callback = function() end }, "Help", "About"))
+end
+
 os.exit(luaunit.LuaUnit.run())

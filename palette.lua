@@ -123,21 +123,8 @@ local function harvest(item_table, breadcrumb, depth, out)
             if text then
                 local path = breadcrumb and (breadcrumb .. " › " .. text) or text
                 if item.callback and entry_enabled(item) then
-                    -- The palette lists commands, not setting variants:
-                    --  * radio items are choice entries ("./docsettings",
-                    --    "Abkhaz (ab)") — meaningless outside their parent
-                    --    menu; structural flag, locale-independent
-                    --  * file-extension toggles under "Associate file
-                    --    extensions" read as garbage out of context
-                    --  * "About <feature>" items are in-setting documentation,
-                    --    reachable from the setting itself; a bare "About"
-                    --    (Help, per-module) stays. The last two match en-US
-                    --    menu texts: on localized KOReader they simply remain.
-                    local keep = not item.radio
-                        and not (breadcrumb
-                            and breadcrumb:find("Associate file extensions", 1, true))
-                        and not text:find("^About ")
-                    if keep then
+                    -- Which items count as commands: see matcher.should_harvest.
+                    if matcher.should_harvest(item, breadcrumb, text) then
                         local e = {
                             text = text,
                             path = breadcrumb,

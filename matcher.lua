@@ -100,4 +100,28 @@ function M.sort_all(entries)
     return results
 end
 
+--- Should the palette harvest this menu item as a runnable command?
+-- The palette lists commands, not setting variants:
+--  * radio items are choice entries ("./docsettings", "Abkhaz (ab)") —
+--    meaningless outside their parent menu; structural flag,
+--    locale-independent
+--  * file-extension toggles under "Associate file extensions" read as
+--    garbage out of context
+--  * "About <feature>" items are in-setting documentation, reachable
+--    from the setting itself; a bare "About" (Help, per-module) stays.
+--    The last two match en-US menu texts: on localized KOReader they
+--    simply remain.
+function M.should_harvest(item, breadcrumb, text)
+    if item.radio then
+        return false
+    end
+    if breadcrumb and breadcrumb:find("Associate file extensions", 1, true) then
+        return false
+    end
+    if text:find("^About ") then
+        return false
+    end
+    return true
+end
+
 return M

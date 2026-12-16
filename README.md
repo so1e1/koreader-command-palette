@@ -51,8 +51,10 @@ Tested on:
 
 ## Features
 
-- Harvests every executable menu entry of the current context
-  (reader **and** file manager); the menu breadcrumb path is shown as
+- Harvests every executable menu action of the current context
+  (reader **and** file manager) and drops setting variants — choice
+  (radio) entries, file-extension toggles, in-setting "About …" help —
+  leaving ~1,000 actual commands; the menu breadcrumb path is shown as
   secondary text under each result.
 - Live filtering as you type (`Menu:switchItemTable`, no widget rebuild
   → fewer e-ink refreshes).
@@ -107,22 +109,26 @@ Measured on a PocketBook e-ink reader (single-core ARM @ ~1 GHz, 512 MB RAM,
 LuaJIT 2.1) with `require("ui/time")` inside the running UI loop; numbers vary
 roughly ±15 % between runs, and the first run after a cold start is slower.
 
-Fuzzy filter over a full harvest of 1792 menu entries, whole-word query:
+The palette harvests every executable menu action of the current context
+(~1,800 raw entries) and drops setting variants — choice (radio) entries,
+file-extension toggles, in-setting "About …" help — leaving ~970 actual
+commands. Fuzzy filter, whole-word query:
 
 | Stage | Time |
 |---|---|
 | Baseline (DP matrix computed twice per match) | 92 ms |
 | Single DP pass (positions() returns the score) | 56 ms |
 | Byte-wise fzy + pre-lowered keys + original-case bonuses | 43 ms |
+| Variant filtering shrinks the pool to ~970 | 26 ms |
 
 The prefix survivor cache narrows the pool as the query grows: `book` scores
-the full 1792 entries, `bookm` only the 55 survivors. Opening the palette
-(\~1800 commands, incl. lazy `tab_item_table` build and frecency sort):
+the full ~970-entry pool (46 hits), `bookm` 21 survivors. Opening the palette
+(incl. lazy `tab_item_table` build and frecency sort):
 
 | Stage | Time |
 |---|---|
-| First open (cold harvest + sort) | ~230 ms |
-| Reopen (cached harvest + memoized order) | ~110–160 ms |
+| First open (cold harvest + sort) | ~155 ms |
+| Reopen (cached harvest + memoized order) | ~130 ms |
 
 Static priority weighting and frecency boost add ~10 ms per open; the empty
 query order is memoized and rebuilt only after a command is run.

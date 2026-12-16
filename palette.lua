@@ -123,16 +123,32 @@ local function harvest(item_table, breadcrumb, depth, out)
             if text then
                 local path = breadcrumb and (breadcrumb .. " › " .. text) or text
                 if item.callback and entry_enabled(item) then
-                    local e = {
-                        text = text,
-                        path = breadcrumb,
-                        callback = item.callback,
-                        _item = item,
-                        -- pre-lowered text for the filter; Utf8Proc handles
-                        -- non-ASCII (string.lower is ASCII-only)
-                        _lower = Utf8Proc.lowercase(text),
-                    }
-                    table.insert(out, e)
+                    -- The palette lists commands, not setting variants:
+                    --  * radio items are choice entries ("./docsettings",
+                    --    "Abkhaz (ab)") — meaningless outside their parent
+                    --    menu; structural flag, locale-independent
+                    --  * file-extension toggles under "Associate file
+                    --    extensions" read as garbage out of context
+                    --  * "About <feature>" items are in-setting documentation,
+                    --    reachable from the setting itself; a bare "About"
+                    --    (Help, per-module) stays. The last two match en-US
+                    --    menu texts: on localized KOReader they simply remain.
+                    local keep = not item.radio
+                        and not (breadcrumb
+                            and breadcrumb:find("Associate file extensions", 1, true))
+                        and not text:find("^About ")
+                    if keep then
+                        local e = {
+                            text = text,
+                            path = breadcrumb,
+                            callback = item.callback,
+                            _item = item,
+                            -- pre-lowered text for the filter; Utf8Proc handles
+                            -- non-ASCII (string.lower is ASCII-only)
+                            _lower = Utf8Proc.lowercase(text),
+                        }
+                        table.insert(out, e)
+                    end
                 end
                 local sub = item.sub_item_table
                 if item.sub_item_table_func then

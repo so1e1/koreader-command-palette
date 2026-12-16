@@ -90,7 +90,11 @@ function CommandPalette:init()
     -- DEV only: remote mobdebug attach + auto-open self-test.
     -- Enabled by the `dev_cmdpalette_debug` setting (emulator), inert on devices.
     if G_reader_settings:isTrue("dev_cmdpalette_debug") then
-        require("lib.mobdebug").start()
+        -- lib/mobdebug.lua is dev-only and stripped from release zips.
+        local ok, mobdebug = pcall(require, "lib.mobdebug")
+        if ok then
+            mobdebug.start()
+        end
         local UIManager = require("ui/uimanager")
         UIManager:scheduleIn(2, function()
             require("logger").info("cmdpalette: self-test opening")

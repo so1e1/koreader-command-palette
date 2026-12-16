@@ -1,4 +1,9 @@
--- The lua implementation of the fzy string matching algorithm
+-- The lua implementation of the fzy string matching algorithm.
+-- Vendored from swarn/fzy-lua (https://github.com/swarn/fzy-lua),
+-- Copyright (c) Jon Gjengset, MIT License. Byte-wise optimization and
+-- bonus_haystack extension by this repo, same license.
+-- The algorithm itself comes from fzy (https://github.com/jhawthorn/fzy),
+-- Copyright (c) John Hawthorn, MIT License.
 
 local SCORE_GAP_LEADING = -0.005
 local SCORE_GAP_TRAILING = -0.005

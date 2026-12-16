@@ -57,7 +57,7 @@ Tested on:
 - Live filtering as you type (`Menu:switchItemTable`, no widget rebuild
   → fewer e-ink refreshes).
 - [fzy](https://github.com/swarn/fzy-lua) fuzzy matching (vendored,
-  pure Lua): substring hits rank first, word-boundary and consecutive
+  pure Lua, MIT): substring hits rank first, word-boundary and consecutive
   matches are favored (type `tbm` → "Toggle bookmark"). Matching runs
   against the item titles only — breadcrumbs stay out of the results.
 - Every matched character is highlighted in the result titles — including
@@ -92,7 +92,8 @@ Tooling (no root required):
 - `make fmt` / `make fmt-check` — StyLua (`call_parentheses = "Input"`,
   to keep the codebase's `Foo:new{...}` style)
 - `make check` — fmt-check + lint
-- `make test` — matcher unit tests (LuaUnit, vendored in `tests/`, zero deps)
+- `make test` — matcher unit tests (LuaUnit, vendored in `tests/`, zero
+  deps, BSD)
 - `make install MOUNT=/path/to/reader` — copy to a USB-mounted KOReader
 
 Run in the desktop emulator for fast iteration: `cd vendor/koreader && ./kodev run`.

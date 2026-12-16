@@ -38,7 +38,9 @@ dist:
 	       /tmp/cmdpalette.koplugin/.git /tmp/cmdpalette.koplugin/Makefile \
 	       /tmp/cmdpalette.koplugin/.gitignore /tmp/cmdpalette.koplugin/.luacheckrc \
 	       /tmp/cmdpalette.koplugin/selene.toml /tmp/cmdpalette.koplugin/stylua.toml \
-	       /tmp/cmdpalette.koplugin/koreader.yml
+	       /tmp/cmdpalette.koplugin/koreader.yml \
+	       /tmp/cmdpalette.koplugin/.codegraph \
+	       /tmp/cmdpalette.koplugin/lib/mobdebug.lua
 	cd /tmp && zip -qr cmdpalette.zip cmdpalette.koplugin/
 	rm -rf /tmp/cmdpalette.koplugin
 	@echo "wrote /tmp/cmdpalette.zip"
